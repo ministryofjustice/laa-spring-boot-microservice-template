@@ -243,9 +243,7 @@ Change all occurrences of these to your application name and namespace, and chan
 
 | Job | Workflow | Runs on |
 |---|---|---|
-| Secrets scan | `cicd.yml` | all |
-| Snyk dependency scan, with optional Slack alerts | `snyk-sca-scan.yml` from laa-reusable-github-actions | all |
-| Snyk code scan, plus a container scan of the pushed image | `sast.yml` from laa-reusable-github-actions | all |
+| Secrets scan, Snyk app/Docker scans and Snyk report | `cicd.yml` | all |
 | Version | `compute-snapshot-version.yml` and the `compute-version` action from [laa-reusable-github-actions](https://github.com/ministryofjustice/laa-reusable-github-actions/blob/main/docs/README-compute-version.md) | all |
 | Unit and integration tests | `build-test.yml` | all |
 | Build the image and push it to ECR | `build-image.yml` | all, except fork and Dependabot pull requests |
@@ -280,7 +278,6 @@ Take these values from your namespace in
 | `DEV_ECR_ROLE_TO_ASSUME` | Repository secret | IAM role GitHub Actions assumes to push to ECR |
 | `KUBE_CERT`, `KUBE_CLUSTER`, `KUBE_NAMESPACE`, `KUBE_TOKEN` | `dev` environment secrets | Cloud Platform credentials for `cd-serviceaccount` |
 | `SNYK_CLIENT_ID`, `SNYK_CLIENT_SECRET` | Repository secrets | Snyk OAuth service account credentials |
-| `SLACK_WEBHOOK_URL`, `TEAM_SLACK_WEBHOOK_URL` | Repository secrets (optional) | Slack webhooks for Snyk dependency alerts: the shared `#laa-snyk-alerts` channel and your team's channel |
 
 ### Database scripts
 The *.sql scripts in  `src/main/resources` have been included to provide an example database for demonstration purposes only and should be removed for your application.
