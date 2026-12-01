@@ -186,7 +186,7 @@ After creating your repository from this template:
 ### Add Repository To Snyk
 Ensure that your repository has been added to the [Legal Aid Agency Snyk](https://app.snyk.io/org/legal-aid-agency) organisation.
 
-Also add `SNYK_TOKEN` as a repository secret.
+Also add `SNYK_CLIENT_ID` and `SNYK_CLIENT_SECRET` as repository secrets (Snyk OAuth service account credentials).
 
 ### Update Project Files
 <details>
@@ -229,15 +229,55 @@ Update the following properties in `src/main/resources/application.yml` with you
 #### 4. Update Dockerfile
 Rename the `laa-spring-boot-microservice` directory and jar file name to  `laa-{application-name}`.
 
-#### 5. Update GitHub workflow
-The following workflows have been provided:
-
-* Build and test PR - `build-test-pr.yml`
-* Build and deploy after PR merged - `pr-merge-main.yml`
-
-In the above workflow files, change all occurrences of the `spring-boot-microservice-service/build/` build path to `{application-name}-service/build/`.
+#### 5. Update GitHub workflows and helm values
+The workflows in `.github/workflows` and the helm values in `helm/values` use `laa-spring-boot-microservice`
+as the app name and `laa-spring-boot-microservice-dev` as the Cloud Platform namespace.
+Change all occurrences of these to your application name and namespace, and change
+`spring-boot-microservice-service` to `{application-name}-service`.
 
 </details>
+
+## CI/CD
+
+`.github/workflows/cicd.yml` runs on pull requests, on pushes to `main` and on manual dispatch:
+
+| Job | Workflow | Runs on |
+|---|---|---|
+| Secrets scan, Snyk app/Docker scans and Snyk report | `cicd.yml` | all |
+| Version | `compute-snapshot-version.yml` and the `compute-version` action from [laa-reusable-github-actions](https://github.com/ministryofjustice/laa-reusable-github-actions/blob/main/docs/README-compute-version.md) | all |
+| Unit and integration tests | `build-test.yml` | all |
+| Build the image and push it to ECR | `build-image.yml` | all, except fork and Dependabot pull requests |
+| Deploy a per-pull-request preview into the dev namespace | `deploy-preview.yml` | pull requests |
+| Create the `v{version}` tag and GitHub release | `cicd.yml` | pushes to `main` |
+| Deploy to dev | `deploy-environment.yml` | pushes to `main` |
+
+`cleanup-preview.yml` uninstalls the preview when its pull request closes.
+
+### Image versions
+
+Images are tagged with a semantic version, never a commit SHA. The version comes from the last `v*` tag and the
+[Conventional Commits](https://www.conventionalcommits.org/) since that tag: `feat:` bumps the minor version, `!` or `BREAKING CHANGE:` bumps the major version, and anything else bumps the patch version.
+
+| Trigger | Image tag | Example |
+|---|---|---|
+| Push to `main` | Release version, also created as a `v` tag and GitHub release | `1.4.0` |
+| Pull request or manual dispatch | Snapshot version, using the short SHA of the pull request head | `1.4.0-a1b2c3d-SNAPSHOT` |
+
+If the repository has no `v*` tag, versions are computed from `v0.0.0`. To start from a different version, push a tag first,
+for example `git tag v1.0.0 && git push origin v1.0.0`.
+
+### Required configuration
+
+Take these values from your namespace in
+[cloud-platform-environments](https://github.com/ministryofjustice/cloud-platform-environments):
+
+| Name | Type | Description |
+|---|---|---|
+| `DEV_ECR_REGION` | Repository variable | ECR region |
+| `DEV_ECR_REPOSITORY` | Repository variable | ECR repository name |
+| `DEV_ECR_ROLE_TO_ASSUME` | Repository secret | IAM role GitHub Actions assumes to push to ECR |
+| `KUBE_CERT`, `KUBE_CLUSTER`, `KUBE_NAMESPACE`, `KUBE_TOKEN` | `dev` environment secrets | Cloud Platform credentials for `cd-serviceaccount` |
+| `SNYK_CLIENT_ID`, `SNYK_CLIENT_SECRET` | Repository secrets | Snyk OAuth service account credentials |
 
 ### Database scripts
 The *.sql scripts in  `src/main/resources` have been included to provide an example database for demonstration purposes only and should be removed for your application.
