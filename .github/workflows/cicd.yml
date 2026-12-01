@@ -257,7 +257,8 @@ jobs:
 
   deploy-preview:
     name: Preview
-    # Skipped with build-image for fork and Dependabot pull requests.
+    # Skipped with build-image for fork and Dependabot pull requests. Deliberately not gated on the
+    # scans, so developers see their changes sooner; required status checks still block the merge.
     if: github.event_name == 'pull_request'
     needs:
       - version
@@ -273,8 +274,9 @@ jobs:
       version: ${{ needs.version.outputs.version }}
     secrets: inherit
 
-  # Tags the release once the image is built and tested, before deploying, so the next run on main
-  # computes the following version even if this deploy fails.
+  # Tags the release once the image is built, tested and scanned, before deploying, so the next run on
+  # main computes the following version even if this deploy fails. Failed scans stop the release and the
+  # dev deploy that depends on it.
   release:
     name: Release
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -282,6 +284,9 @@ jobs:
       - version
       - tests
       - build-image
+      - secrets-scan
+      - snyk-app-scan
+      - snyk-docker-scan
     runs-on: ubuntu-latest
     permissions:
       contents: write
