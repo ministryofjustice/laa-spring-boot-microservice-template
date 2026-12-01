@@ -59,8 +59,9 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: ministryofjustice/laa-reusable-github-actions/.github/actions/compute-version@b5dea0b915de80b882754558754e1438a1775531 # main as of 01/12/2026
 
-      # A re-run of a released commit keeps its version. Otherwise, a computed version that is already
-      # tagged means a newer commit released it, so this older run must not overwrite that image.
+      # A re-run of a released commit keeps its version. An untagged commit must not release if a newer
+      # commit has already been released (a release tag on a descendant) or its version is already taken,
+      # so a stale re-run never deploys older code over a newer release.
       - name: Select version
         id: version
         env:
@@ -76,6 +77,11 @@ jobs:
               version="${existing_tag#v}"
               released=true
             else
+              newer_tag=$(git tag --contains HEAD --list 'v[0-9]*' | sort -V | tail -n 1)
+              if [ -n "${newer_tag}" ]; then
+                echo "::error::A newer commit was already released as ${newer_tag}; re-run the latest main run instead"
+                exit 1
+              fi
               version="${NEXT_VERSION#v}"
               if [ -n "${version}" ] && git rev-parse -q --verify "refs/tags/v${version}" >/dev/null; then
                 echo "::error::v${version} was released from another commit; re-run the latest main run instead"
