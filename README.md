@@ -73,7 +73,7 @@ python3 initialise-service.py laa-my-new-service \
 | 2 | **Java package suffix** | Defaults to a dot-notation form of the service name. Override if needed. | `crime.applications` |
 | 3 | **Application class prefix** | Defaults to PascalCase form of the service name. | `CrimeApplications` |
 | 4 | **Application version** | Defaults to `1.0.0` (kept as-is in `gradle.properties`). | `1.0.0` |
-| 5 | **Server port** | Defaults to `8081`. Updates `application.yml`, `Dockerfile`, `docker-compose.yml`, and README example URLs. | `8080` |
+| 5 | **Server port** | Defaults to `8081`. Updates `application.yml`, `Dockerfile`, `docker-compose.yml`, Helm service, network-policy and probe ports in `helm/values/dev.yml` and `helm/values/preview.yml`, and README example URLs. | `8080` |
 | 6 | **Management (actuator) port** | Defaults to `8181`. | `9090` |
 | 7 | **Delete script and fragments when done?** | Defaults to `no`. If `yes`, removes `initialise-service.py`, `.initialise-service-tools/`, and `.initialise-service-fragments/` after a successful run. | `y` / `n` |
 | 8 | **Use PostgreSQL instead of H2?** | Defaults to `no`. If `yes`, applies the PostgreSQL configuration step — see below. | `y` / `n` |

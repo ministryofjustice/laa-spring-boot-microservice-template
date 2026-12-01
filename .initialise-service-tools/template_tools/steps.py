@@ -136,6 +136,11 @@ def step_apply_port_replacements(
         (f'"{old_server}:{old_server}"', f'"{new_server}:{new_server}"'),
         (f'"{old_mgmt}:{old_mgmt}"',     f'"{new_mgmt}:{new_mgmt}"'),
     ], dry_run)
+    for values_file in ("dev.yml", "preview.yml"):
+        targeted_replace(root / "helm" / "values" / values_file, [
+            (f"port: {old_server}", f"port: {new_server}"),
+            (f"port: {old_mgmt}",   f"port: {new_mgmt}"),
+        ], dry_run)
     targeted_replace(root / "README.md", [
         (f"localhost:{old_server}", f"localhost:{new_server}"),
     ], dry_run)
