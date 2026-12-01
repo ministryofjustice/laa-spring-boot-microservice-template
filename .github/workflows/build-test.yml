@@ -7,6 +7,10 @@ on:
         description: Commit SHA to build and test
         required: true
         type: string
+    secrets:
+      GH_PACKAGES_TOKEN:
+        description: Optional token with read:packages, for dependencies published to private GitHub Packages
+        required: false
 
 permissions:
   contents: read
@@ -33,13 +37,17 @@ jobs:
       - name: Build and test
         run: ./gradlew build
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
 
       - name: Test coverage verification
         run: ./gradlew jacocoTestCoverageVerification
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
 
       - name: Integration test
         run: ./gradlew integrationTest --tests '*IntegrationTest'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
 
       - name: Upload test results
         if: always()

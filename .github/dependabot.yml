@@ -5,9 +5,20 @@
 
 version: 2
 
+# If the service depends on private GitHub Packages, add a Dependabot secret named GH_PACKAGES_TOKEN
+# (read:packages only, authorised for MOJ SSO), add one registry per package repository and uncomment the
+# gradle `registries` entry below.
+# registries:
+#   spring-boot-common-github-packages:
+#     type: maven-repository
+#     url: https://maven.pkg.github.com/ministryofjustice/laa-spring-boot-common
+#     username: ${{ github.actor }}
+#     password: ${{ secrets.GH_PACKAGES_TOKEN }}
+
 updates:
   - package-ecosystem: "gradle"
     directory: "/"
+    # registries: "*"
     schedule:
       interval: "weekly"
       day: "wednesday"

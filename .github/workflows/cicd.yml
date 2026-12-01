@@ -14,11 +14,9 @@ concurrency:
   group: cicd-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Least privilege by default; jobs that need more declare it.
 permissions:
-  actions: read
   contents: read
-  id-token: write
-  security-events: write
 
 jobs:
   secrets-scan:
@@ -102,7 +100,8 @@ jobs:
     uses: ./.github/workflows/build-test.yml
     with:
       sha: ${{ github.event.pull_request.head.sha || github.sha }}
-    secrets: inherit
+    secrets:
+      GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
 
   build-image:
     name: Build Docker Image
@@ -112,11 +111,16 @@ jobs:
       github.event_name != 'pull_request' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'dependabot[bot]')
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/build-image.yml
     with:
       sha: ${{ github.event.pull_request.head.sha || github.sha }}
       version: ${{ needs.version.outputs.version }}
-    secrets: inherit
+    secrets:
+      DEV_ECR_ROLE_TO_ASSUME: ${{ secrets.DEV_ECR_ROLE_TO_ASSUME }}
+      GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
 
   snyk-app-scan:
     name: Snyk App Scan
@@ -124,7 +128,6 @@ jobs:
     env:
       SNYK_TEST_EXCLUDE: build,generated
       SNYK_TARGET_REFERENCE: main
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -150,14 +153,13 @@ jobs:
         uses: snyk/actions/gradle@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
         env:
           SNYK_OAUTH_TOKEN: ${{ steps.snyk-auth.outputs.token }}
+          GITHUB_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
         with:
           args: --severity-threshold=high --all-sub-projects
 
   snyk-docker-scan:
     name: Snyk Docker Scan
     runs-on: ubuntu-latest
-    env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -180,6 +182,8 @@ jobs:
           context: .
           load: true
           tags: laa-spring-boot-microservice:scan
+          secrets: |
+            gradle_packages_token=${{ secrets.GH_PACKAGES_TOKEN }}
 
       - name: Run Snyk to check Docker image for vulnerabilities
         uses: snyk/actions/docker@11b673cfb4b0dc0d860a1323caa199d54950dcce # master
@@ -197,9 +201,6 @@ jobs:
       actions: read
       contents: read
       security-events: write
-
-    env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
       - name: Checkout code
@@ -219,6 +220,7 @@ jobs:
         uses: snyk/actions/gradle@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
         env:
           SNYK_OAUTH_TOKEN: ${{ steps.snyk-auth.outputs.token }}
+          GITHUB_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
         with:
           command: monitor
           args: --severity-threshold=high --all-sub-projects
@@ -228,6 +230,7 @@ jobs:
         uses: snyk/actions/gradle@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
         env:
           SNYK_OAUTH_TOKEN: ${{ steps.snyk-auth.outputs.token }}
+          GITHUB_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
         with:
           args: --all-sub-projects --sarif-file-output=snyk-app.sarif
         continue-on-error: true
@@ -296,6 +299,9 @@ jobs:
     needs:
       - version
       - release
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/deploy-environment.yml
     with:
       app-environment: dev

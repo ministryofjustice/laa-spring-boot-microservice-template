@@ -280,6 +280,25 @@ Take these values from your namespace in
 | `DEV_ECR_ROLE_TO_ASSUME` | Repository secret | IAM role GitHub Actions assumes to push to ECR |
 | `KUBE_CERT`, `KUBE_CLUSTER`, `KUBE_NAMESPACE`, `KUBE_TOKEN` | `dev` environment secrets | Cloud Platform credentials for `cd-serviceaccount` |
 | `SNYK_CLIENT_ID`, `SNYK_CLIENT_SECRET` | Repository secrets | Snyk OAuth service account credentials |
+| `GH_PACKAGES_TOKEN` | Repository and Dependabot secret (optional) | `read:packages` token for private GitHub Packages |
+
+#### Private GitHub Packages (optional)
+
+The template only uses Maven Central, so it needs no build credentials. If your service depends on packages published
+to private GitHub Packages, add a `GH_PACKAGES_TOKEN` repository secret (the same name the CCMS common workflows use): a
+personal access token with `read:packages` only, authorised for MOJ SSO. Where the package owner can grant your repository access under *Manage Actions access*, prefer
+that over a personal access token.
+
+The token is already wired in, and does nothing when unset. It's exposed only to the steps that resolve Gradle
+dependencies, as `GITHUB_TOKEN` (read by the LAA Gradle plugin):
+
+- the Gradle steps in `build-test.yml`
+- `docker build`, as a BuildKit secret mount that is never stored in an image layer
+- the Snyk steps that scan Gradle dependencies
+
+For Dependabot, add a Dependabot secret with the same name and uncomment the `registries` blocks in
+`.github/dependabot.yml`, with one registry per package repository. To build the image locally, run
+`GITHUB_TOKEN=<token> docker build --secret id=gradle_packages_token,env=GITHUB_TOKEN .`
 
 ### Database scripts
 The *.sql scripts in  `src/main/resources` have been included to provide an example database for demonstration purposes only and should be removed for your application.

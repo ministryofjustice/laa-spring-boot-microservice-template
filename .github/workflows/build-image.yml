@@ -11,6 +11,13 @@ on:
         description: Image tag, either a release version (1.4.0) or a snapshot version (1.4.0-a1b2c3d-SNAPSHOT)
         required: true
         type: string
+    secrets:
+      DEV_ECR_ROLE_TO_ASSUME:
+        description: IAM role GitHub Actions assumes to push to ECR
+        required: true
+      GH_PACKAGES_TOKEN:
+        description: Optional token with read:packages, for dependencies published to private GitHub Packages
+        required: false
 
 permissions:
   contents: read
@@ -62,6 +69,8 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: ${{ steps.ecr.outputs.image_registry }}/${{ vars.DEV_ECR_REPOSITORY }}:${{ inputs.version }}
+          secrets: |
+            gradle_packages_token=${{ secrets.GH_PACKAGES_TOKEN }}
           labels: |
             org.opencontainers.image.revision=${{ inputs.sha }}
             org.opencontainers.image.version=${{ inputs.version }}
