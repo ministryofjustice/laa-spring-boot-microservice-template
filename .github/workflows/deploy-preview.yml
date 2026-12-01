@@ -28,7 +28,7 @@ jobs:
     steps:
       - name: Get LAA IP allowlist
         id: allowlist
-        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/get-laa-ips@9d971f1d7062b0486872d5705889433b110ff205 # feat/compute-version-and-snapshot-workflow (temporary)
+        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/get-laa-ips@b5dea0b915de80b882754558754e1438a1775531 # main as of 01/12/2026
 
   names:
     name: Resolve names

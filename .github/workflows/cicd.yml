@@ -35,8 +35,7 @@ jobs:
 
   snapshot-version:
     name: Snapshot version
-    # TODO: repin to a release SHA once compute-snapshot-version.yml is merged in laa-reusable-github-actions.
-    uses: ministryofjustice/laa-reusable-github-actions/.github/workflows/compute-snapshot-version.yml@9d971f1d7062b0486872d5705889433b110ff205 # feat/compute-version-and-snapshot-workflow (temporary)
+    uses: ministryofjustice/laa-reusable-github-actions/.github/workflows/compute-snapshot-version.yml@b5dea0b915de80b882754558754e1438a1775531 # main as of 01/12/2026
     with:
       ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
@@ -60,8 +59,7 @@ jobs:
       - name: Compute release version
         id: compute
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        # TODO: pin to a release SHA once compute-version is published in laa-reusable-github-actions.
-        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/compute-version@9d971f1d7062b0486872d5705889433b110ff205 # feat/compute-version-and-snapshot-workflow (temporary)
+        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/compute-version@b5dea0b915de80b882754558754e1438a1775531 # main as of 01/12/2026
 
       # A re-run of a released commit keeps its version. Otherwise, a computed version that is already
       # tagged means a newer commit released it, so this older run must not overwrite that image.
