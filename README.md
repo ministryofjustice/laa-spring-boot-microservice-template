@@ -227,7 +227,9 @@ Update the following properties in `src/main/resources/application.yml` with you
 `spring.application.name`, `info.app.name`, `info.app.description`
 
 #### 4. Update Dockerfile
-Rename the `laa-spring-boot-microservice` directory and jar file name to  `laa-{application-name}`.
+Rename the `laa-spring-boot-microservice` directory to `laa-{application-name}` and the
+`spring-boot-microservice-service` module to `{application-name}-service`. The Dockerfile builds the JAR itself in a
+JDK build stage, so the JAR version doesn't need to match.
 
 #### 5. Update GitHub workflows and helm values
 The workflows in `.github/workflows` and the helm values in `helm/values` use `laa-spring-boot-microservice`

@@ -54,15 +54,6 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # The mandated LAA base image is runtime-only, so the JAR is built outside Docker.
-      - name: Set up Java and Gradle
-        if: steps.existing.outputs.exists == 'false'
-        uses: ./.github/actions/setup-java-gradle
-
-      - name: Build JAR
-        if: steps.existing.outputs.exists == 'false'
-        run: ./gradlew :spring-boot-microservice-service:bootJar
-
       - name: Build and push image
         if: steps.existing.outputs.exists == 'false'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
