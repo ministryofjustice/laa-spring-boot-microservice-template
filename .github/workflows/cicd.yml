@@ -36,7 +36,7 @@ jobs:
   snapshot-version:
     name: Snapshot version
     # TODO: repin to a release SHA once compute-snapshot-version.yml is merged in laa-reusable-github-actions.
-    uses: ministryofjustice/laa-reusable-github-actions/.github/workflows/compute-snapshot-version.yml@f7b57715ef65e2afef4e7263ae314f43eba1dc96 # feat/compute-version-and-snapshot-workflow (temporary)
+    uses: ministryofjustice/laa-reusable-github-actions/.github/workflows/compute-snapshot-version.yml@9d971f1d7062b0486872d5705889433b110ff205 # feat/compute-version-and-snapshot-workflow (temporary)
     with:
       ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
@@ -61,7 +61,7 @@ jobs:
         id: compute
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         # TODO: pin to a release SHA once compute-version is published in laa-reusable-github-actions.
-        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/compute-version@f7b57715ef65e2afef4e7263ae314f43eba1dc96 # feat/compute-version-and-snapshot-workflow (temporary)
+        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/compute-version@9d971f1d7062b0486872d5705889433b110ff205 # feat/compute-version-and-snapshot-workflow (temporary)
 
       # A re-run of a released commit keeps its version. Otherwise, a computed version that is already
       # tagged means a newer commit released it, so this older run must not overwrite that image.
@@ -216,23 +216,22 @@ jobs:
           client_id: ${{ secrets.SNYK_CLIENT_ID }}
           client_secret: ${{ secrets.SNYK_CLIENT_SECRET }}
 
-      - name: Set up Java and Gradle
-        uses: ./.github/actions/setup-java-gradle
-
-      - name: Set up Snyk
-        uses: snyk/actions/setup@11b673cfb4b0dc0d860a1323caa199d54950dcce # master
-
       - name: Run Snyk to monitor app for vulnerabilities
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: snyk monitor --severity-threshold=high --all-sub-projects
+        uses: snyk/actions/gradle@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
         env:
           SNYK_OAUTH_TOKEN: ${{ steps.snyk-auth.outputs.token }}
+        with:
+          command: monitor
+          args: --severity-threshold=high --all-sub-projects
         continue-on-error: true
 
       - name: Generate Snyk sarif report
-        run: snyk test --all-sub-projects --sarif-file-output=snyk-app.sarif
+        uses: snyk/actions/gradle@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
         env:
           SNYK_OAUTH_TOKEN: ${{ steps.snyk-auth.outputs.token }}
+        with:
+          args: --all-sub-projects --sarif-file-output=snyk-app.sarif
         continue-on-error: true
 
       # Snyk emits "undefined" security-severity values that GitHub rejects.
@@ -264,7 +263,6 @@ jobs:
     uses: ./.github/workflows/deploy-preview.yml
     with:
       pr-number: ${{ github.event.pull_request.number }}
-      sha: ${{ github.event.pull_request.head.sha }}
       version: ${{ needs.version.outputs.version }}
     secrets: inherit
 
@@ -303,6 +301,5 @@ jobs:
     uses: ./.github/workflows/deploy-environment.yml
     with:
       app-environment: dev
-      sha: ${{ github.sha }}
       version: ${{ needs.version.outputs.version }}
     secrets: inherit

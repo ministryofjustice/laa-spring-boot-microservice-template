@@ -7,10 +7,6 @@ on:
         description: Target GitHub and Cloud Platform environment (dev)
         required: true
         type: string
-      sha:
-        description: Commit SHA to check out for the helm values
-        required: true
-        type: string
       version:
         description: Image tag to deploy
         required: true
@@ -29,15 +25,9 @@ jobs:
     outputs:
       allowlist: ${{ steps.allowlist.outputs.laa-ips }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.sha }}
-          sparse-checkout: .github/actions
-
       - name: Get LAA IP allowlist
         id: allowlist
-        uses: ./.github/actions/get-laa-ips
+        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/get-laa-ips@9d971f1d7062b0486872d5705889433b110ff205 # feat/compute-version-and-snapshot-workflow (temporary)
 
   ecr:
     name: ECR Auth
