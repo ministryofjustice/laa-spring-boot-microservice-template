@@ -89,7 +89,7 @@ readinessProbe:
   periodSeconds: 60
 
 networkPolicy:
-  enabled: true
+  enabled: false
   # Egress is unrestricted.
   policyTypes:
     - Ingress
