@@ -19,3 +19,12 @@ out/
 
 ### VS Code ###
 .vscode/
+
+### Eclipse / VS Code Java (JDT) ###
+.classpath
+.factorypath
+.project
+.settings/
+bin/
+!**/src/main/**/bin/
+!**/src/test/**/bin/

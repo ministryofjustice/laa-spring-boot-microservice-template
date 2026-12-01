@@ -1,0 +1,320 @@
+name: CICD
+
+on:
+  pull_request:
+    branches: ["main"]
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+# Main runs are not cancelled once started, so each one computes its release version from the previous
+# run's tag. A pending main run may still be replaced by a newer push; that push's release includes its commits.
+# cleanup-preview.yml shares the pull request group so closing a pull request cancels its run.
+concurrency:
+  group: cicd-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Least privilege by default; jobs that need more declare it.
+permissions:
+  contents: read
+
+jobs:
+  secrets-scan:
+    name: Secrets Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Run secrets scan
+        uses: ministryofjustice/devsecops-actions/sca/moj@7dc13c20e2bf541b8a77fa1320a04983b18846f6 # v1.6.0
+
+  snapshot-version:
+    name: Snapshot version
+    uses: ministryofjustice/laa-reusable-github-actions/.github/workflows/compute-snapshot-version.yml@b5dea0b915de80b882754558754e1438a1775531 # main as of 01/12/2026
+    with:
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+  # Images are tagged with a version, never a commit SHA: the next release version (1.4.0) on pushes
+  # to main, or the snapshot version (1.4.0-a1b2c3d-SNAPSHOT) for everything else.
+  version:
+    name: Version
+    needs: snapshot-version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      released: ${{ steps.version.outputs.released }}
+    steps:
+      - name: Checkout code
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Compute release version
+        id: compute
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/compute-version@b5dea0b915de80b882754558754e1438a1775531 # main as of 01/12/2026
+
+      # A re-run of a released commit keeps its version. An untagged commit must not release if a newer
+      # commit has already been released (a release tag on a descendant) or its version is already taken,
+      # so a stale re-run never deploys older code over a newer release.
+      - name: Select version
+        id: version
+        env:
+          IS_RELEASE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          NEXT_VERSION: ${{ steps.compute.outputs.next_version }}
+          SNAPSHOT_VERSION: ${{ needs.snapshot-version.outputs.snapshot_version }}
+        run: |
+          set -euo pipefail
+          released=false
+          if [ "${IS_RELEASE}" = "true" ]; then
+            existing_tag=$(git tag --points-at HEAD --list 'v[0-9]*' | sort -V | tail -n 1)
+            if [ -n "${existing_tag}" ]; then
+              version="${existing_tag#v}"
+              released=true
+            else
+              newer_tag=$(git tag --contains HEAD --list 'v[0-9]*' | sort -V | tail -n 1)
+              if [ -n "${newer_tag}" ]; then
+                echo "::error::A newer commit was already released as ${newer_tag}; re-run the latest main run instead"
+                exit 1
+              fi
+              version="${NEXT_VERSION#v}"
+              if [ -n "${version}" ] && git rev-parse -q --verify "refs/tags/v${version}" >/dev/null; then
+                echo "::error::v${version} was released from another commit; re-run the latest main run instead"
+                exit 1
+              fi
+            fi
+          else
+            version="${SNAPSHOT_VERSION}"
+          fi
+          if [ -z "${version}" ]; then
+            echo "::error::No version computed"
+            exit 1
+          fi
+          {
+            echo "version=${version}"
+            echo "released=${released}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Version: ${version} (already released: ${released})"
+
+  tests:
+    name: Tests
+    uses: ./.github/workflows/build-test.yml
+    with:
+      sha: ${{ github.event.pull_request.head.sha || github.sha }}
+    secrets:
+      GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+
+  build-image:
+    name: Build Docker Image
+    needs: version
+    # Fork and Dependabot pull requests cannot read the ECR secrets; snyk-docker-scan still builds the image for them.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]')
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/build-image.yml
+    with:
+      sha: ${{ github.event.pull_request.head.sha || github.sha }}
+      version: ${{ needs.version.outputs.version }}
+    secrets:
+      DEV_ECR_ROLE_TO_ASSUME: ${{ secrets.DEV_ECR_ROLE_TO_ASSUME }}
+      GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+
+  snyk-app-scan:
+    name: Snyk App Scan
+    runs-on: ubuntu-latest
+    env:
+      SNYK_TEST_EXCLUDE: build,generated
+      SNYK_TARGET_REFERENCE: main
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Fetch Snyk OAuth token
+        id: snyk-auth
+        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/snyk-auth@7152e5b52e016ee20bca10b13d716c4f087599b4 # v0.2.1
+        with:
+          client_id: ${{ secrets.SNYK_CLIENT_ID }}
+          client_secret: ${{ secrets.SNYK_CLIENT_SECRET }}
+
+      - name: Run Snyk to check app for vulnerabilities
+        uses: snyk/actions/gradle@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
+        env:
+          SNYK_OAUTH_TOKEN: ${{ steps.snyk-auth.outputs.token }}
+        with:
+          command: code test
+          args: --severity-threshold=high
+
+      - name: Run Snyk to check dependencies for vulnerabilities
+        uses: snyk/actions/gradle@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
+        env:
+          SNYK_OAUTH_TOKEN: ${{ steps.snyk-auth.outputs.token }}
+          GITHUB_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+        with:
+          args: --severity-threshold=high --all-sub-projects
+
+  snyk-docker-scan:
+    name: Snyk Docker Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Fetch Snyk OAuth token
+        id: snyk-auth
+        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/snyk-auth@7152e5b52e016ee20bca10b13d716c4f087599b4 # v0.2.1
+        with:
+          client_id: ${{ secrets.SNYK_CLIENT_ID }}
+          client_secret: ${{ secrets.SNYK_CLIENT_SECRET }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Build Docker image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          load: true
+          tags: laa-spring-boot-microservice:scan
+          secrets: |
+            gradle_packages_token=${{ secrets.GH_PACKAGES_TOKEN }}
+
+      - name: Run Snyk to check Docker image for vulnerabilities
+        uses: snyk/actions/docker@11b673cfb4b0dc0d860a1323caa199d54950dcce # master
+        env:
+          SNYK_OAUTH_TOKEN: ${{ steps.snyk-auth.outputs.token }}
+        with:
+          image: laa-spring-boot-microservice:scan
+          args: --file=Dockerfile --severity-threshold=high
+
+  snyk-report:
+    name: Snyk Report
+    runs-on: ubuntu-latest
+
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Fetch Snyk OAuth token
+        id: snyk-auth
+        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/snyk-auth@7152e5b52e016ee20bca10b13d716c4f087599b4 # v0.2.1
+        with:
+          client_id: ${{ secrets.SNYK_CLIENT_ID }}
+          client_secret: ${{ secrets.SNYK_CLIENT_SECRET }}
+
+      - name: Run Snyk to monitor app for vulnerabilities
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: snyk/actions/gradle@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
+        env:
+          SNYK_OAUTH_TOKEN: ${{ steps.snyk-auth.outputs.token }}
+          GITHUB_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+        with:
+          command: monitor
+          args: --severity-threshold=high --all-sub-projects
+        continue-on-error: true
+
+      - name: Generate Snyk sarif report
+        uses: snyk/actions/gradle@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
+        env:
+          SNYK_OAUTH_TOKEN: ${{ steps.snyk-auth.outputs.token }}
+          GITHUB_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
+        with:
+          args: --all-sub-projects --sarif-file-output=snyk-app.sarif
+        continue-on-error: true
+
+      # Snyk emits "undefined" security-severity values that GitHub rejects.
+      # See https://github.com/github/codeql-action/issues/2187
+      - name: Fix undefined values
+        if: hashFiles('snyk-app.sarif') != ''
+        run: |
+          sed -i 's/"security-severity": "undefined"/"security-severity": "0"/g' snyk-app.sarif
+
+      - name: Upload result to GitHub Code Scanning
+        if: hashFiles('snyk-app.sarif') != ''
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          sarif_file: snyk-app.sarif
+          category: snyk-app
+
+  deploy-preview:
+    name: Preview
+    # Skipped with build-image for fork and Dependabot pull requests. Deliberately not gated on the
+    # scans, so developers see their changes sooner; required status checks still block the merge.
+    if: github.event_name == 'pull_request'
+    needs:
+      - version
+      - tests
+      - build-image
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    uses: ./.github/workflows/deploy-preview.yml
+    with:
+      pr-number: ${{ github.event.pull_request.number }}
+      version: ${{ needs.version.outputs.version }}
+    secrets: inherit
+
+  # Tags the release once the image is built, tested and scanned, before deploying, so the next run on
+  # main computes the following version even if this deploy fails. Failed scans stop the release and the
+  # dev deploy that depends on it.
+  release:
+    name: Release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs:
+      - version
+      - tests
+      - build-image
+      - secrets-scan
+      - snyk-app-scan
+      - snyk-docker-scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create tag and GitHub release
+        if: needs.version.outputs.released != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v${{ needs.version.outputs.version }}
+        run: |
+          gh release create "${TAG}" \
+            --target "${GITHUB_SHA}" \
+            --title "${TAG}" \
+            --generate-notes \
+            --latest
+
+  deploy-dev:
+    name: Deploy
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs:
+      - version
+      - release
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy-environment.yml
+    with:
+      app-environment: dev
+      version: ${{ needs.version.outputs.version }}
+    secrets: inherit

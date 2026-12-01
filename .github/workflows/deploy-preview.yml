@@ -1,0 +1,106 @@
+name: Deploy preview
+
+on:
+  workflow_call:
+    inputs:
+      pr-number:
+        description: Pull request number the preview is for
+        required: true
+        type: number
+      version:
+        description: Snapshot image tag to deploy
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+
+jobs:
+  allowlist:
+    name: IP allowlist
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      allowlist: ${{ steps.allowlist.outputs.laa-ips }}
+    steps:
+      - name: Get LAA IP allowlist
+        id: allowlist
+        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/get-laa-ips@b5dea0b915de80b882754558754e1438a1775531 # main as of 01/12/2026
+
+  names:
+    name: Resolve names
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.names.outputs.release }}
+      hostname: ${{ steps.names.outputs.hostname }}
+    steps:
+      - name: Derive release and hostname
+        id: names
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
+        run: |
+          release="laa-spring-boot-microservice-pr-${PR_NUMBER}"
+          {
+            echo "release=${release}"
+            echo "hostname=${release}.cloud-platform.service.justice.gov.uk"
+          } >> "$GITHUB_OUTPUT"
+
+  ecr:
+    name: ECR Auth
+    runs-on: ubuntu-latest
+    outputs:
+      registry: ${{ steps.ecr.outputs.image_registry }}
+    steps:
+      - name: ECR auth
+        id: ecr
+        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/ecr-auth@7152e5b52e016ee20bca10b13d716c4f087599b4 # v0.2.1
+        with:
+          ecr_region: ${{ vars.DEV_ECR_REGION }}
+          ecr_role: ${{ secrets.DEV_ECR_ROLE_TO_ASSUME }}
+          role-session-name: github-cicd-preview-pr-${{ inputs.pr-number }}-${{ github.run_number }}
+
+  deploy:
+    name: Preview app
+    needs:
+      - allowlist
+      - names
+      - ecr
+    uses: ministryofjustice/laa-reusable-github-actions/.github/workflows/cp-deploy.yml@7152e5b52e016ee20bca10b13d716c4f087599b4 # v0.2.1
+    with:
+      environment: dev
+      image_registry: ${{ needs.ecr.outputs.registry }}
+      image_repo: ${{ vars.DEV_ECR_REPOSITORY }}
+      image_tag: ${{ inputs.version }}
+      k8s_service_account: cd-serviceaccount
+      helm_release_name: ${{ needs.names.outputs.release }}
+      helm_chart: ./laa-generic-helm-chart
+      helm_values_path: ./helm/values/preview.yml
+      # Escaped dots keep annotation keys intact.
+      helm_additional_args: >-
+        --set appName=${{ needs.names.outputs.release }}
+        --set ingress.green.hostname=${{ needs.names.outputs.hostname }}
+        --set 'ingress.green.annotations.external-dns\.alpha\.kubernetes\.io/hostname=${{ needs.names.outputs.hostname }}'
+        --set 'ingress.green.annotations.external-dns\.alpha\.kubernetes\.io/set-identifier=${{ needs.names.outputs.release }}-green-laa-spring-boot-microservice-dev-green'
+        --set 'ingress.green.annotations.nginx\.ingress\.kubernetes\.io/whitelist-source-range=${{ needs.allowlist.outputs.allowlist }}'
+    secrets: inherit
+
+  comment:
+    name: Comment preview URL
+    needs:
+      - names
+      - deploy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Comment on pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          HOSTNAME_URL: https://${{ needs.names.outputs.hostname }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh pr comment "${PR_NUMBER}" --edit-last --create-if-none --body \
+            "Preview of \`${VERSION}\` deployed: ${HOSTNAME_URL} (VPN required). Removed when this pull request closes."
