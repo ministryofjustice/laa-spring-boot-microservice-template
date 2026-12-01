@@ -120,140 +120,41 @@ jobs:
       version: ${{ needs.version.outputs.version }}
     secrets: inherit
 
-  snyk-app-scan:
-    name: Snyk App Scan
-    runs-on: ubuntu-latest
-    env:
-      SNYK_TEST_EXCLUDE: build,generated
-      SNYK_TARGET_REFERENCE: main
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-
-      - name: Fetch Snyk OAuth token
-        id: snyk-auth
-        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/snyk-auth@7152e5b52e016ee20bca10b13d716c4f087599b4 # v0.2.1
-        with:
-          client_id: ${{ secrets.SNYK_CLIENT_ID }}
-          client_secret: ${{ secrets.SNYK_CLIENT_SECRET }}
-
-      - name: Run Snyk to check app for vulnerabilities
-        uses: snyk/actions/gradle@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
-        env:
-          SNYK_OAUTH_TOKEN: ${{ steps.snyk-auth.outputs.token }}
-        with:
-          command: code test
-          args: --severity-threshold=high
-
-      - name: Run Snyk to check dependencies for vulnerabilities
-        uses: snyk/actions/gradle@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
-        env:
-          SNYK_OAUTH_TOKEN: ${{ steps.snyk-auth.outputs.token }}
-        with:
-          args: --severity-threshold=high --all-sub-projects
-
-  snyk-docker-scan:
-    name: Snyk Docker Scan
-    runs-on: ubuntu-latest
-    env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-
-      - name: Fetch Snyk OAuth token
-        id: snyk-auth
-        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/snyk-auth@7152e5b52e016ee20bca10b13d716c4f087599b4 # v0.2.1
-        with:
-          client_id: ${{ secrets.SNYK_CLIENT_ID }}
-          client_secret: ${{ secrets.SNYK_CLIENT_SECRET }}
-
-      - name: Set up Java and Gradle
-        uses: ./.github/actions/setup-java-gradle
-
-      - name: Build JAR
-        run: ./gradlew :spring-boot-microservice-service:bootJar
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-
-      - name: Build Docker image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          context: .
-          load: true
-          tags: laa-spring-boot-microservice:scan
-
-      - name: Run Snyk to check Docker image for vulnerabilities
-        uses: snyk/actions/docker@11b673cfb4b0dc0d860a1323caa199d54950dcce # master
-        env:
-          SNYK_OAUTH_TOKEN: ${{ steps.snyk-auth.outputs.token }}
-        with:
-          image: laa-spring-boot-microservice:scan
-          args: --file=Dockerfile --severity-threshold=high
-
-  snyk-report:
-    name: Snyk Report
-    runs-on: ubuntu-latest
-
+  snyk-sca:
+    name: Snyk Dependency Scan
+    uses: ministryofjustice/laa-reusable-github-actions/.github/workflows/snyk-sca-scan.yml@2eb646e64b3ecafd9eb63271534520ee5741c0d8 # main as of 01/12/2026
     permissions:
       actions: read
       contents: read
       security-events: write
+    with:
+      scan_all_projects: true
+      java_version: '25'
+      java_distribution: corretto
+    secrets:
+      SNYK_CLIENT_ID: ${{ secrets.SNYK_CLIENT_ID }}
+      SNYK_CLIENT_SECRET: ${{ secrets.SNYK_CLIENT_SECRET }}
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+      TEAM_SLACK_WEBHOOK_URL: ${{ secrets.TEAM_SLACK_WEBHOOK_URL }}
 
-    env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-
-      - name: Fetch Snyk OAuth token
-        id: snyk-auth
-        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/snyk-auth@7152e5b52e016ee20bca10b13d716c4f087599b4 # v0.2.1
-        with:
-          client_id: ${{ secrets.SNYK_CLIENT_ID }}
-          client_secret: ${{ secrets.SNYK_CLIENT_SECRET }}
-
-      - name: Set up Java and Gradle
-        uses: ./.github/actions/setup-java-gradle
-
-      - name: Set up Snyk
-        uses: snyk/actions/setup@11b673cfb4b0dc0d860a1323caa199d54950dcce # master
-
-      - name: Run Snyk to monitor app for vulnerabilities
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: snyk monitor --severity-threshold=high --all-sub-projects
-        env:
-          SNYK_OAUTH_TOKEN: ${{ steps.snyk-auth.outputs.token }}
-        continue-on-error: true
-
-      - name: Generate Snyk sarif report
-        run: snyk test --all-sub-projects --sarif-file-output=snyk-app.sarif
-        env:
-          SNYK_OAUTH_TOKEN: ${{ steps.snyk-auth.outputs.token }}
-        continue-on-error: true
-
-      # Snyk emits "undefined" security-severity values that GitHub rejects.
-      # See https://github.com/github/codeql-action/issues/2187
-      - name: Fix undefined values
-        if: hashFiles('snyk-app.sarif') != ''
-        run: |
-          sed -i 's/"security-severity": "undefined"/"security-severity": "0"/g' snyk-app.sarif
-
-      - name: Upload result to GitHub Code Scanning
-        if: hashFiles('snyk-app.sarif') != ''
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
-        with:
-          sarif_file: snyk-app.sarif
-          category: snyk-app
+  # Code scan always; container scan of the pushed ECR image when build-image ran.
+  sast:
+    name: Snyk SAST
+    needs: build-image
+    if: ${{ !cancelled() }}
+    uses: ministryofjustice/laa-reusable-github-actions/.github/workflows/sast.yml@2eb646e64b3ecafd9eb63271534520ee5741c0d8 # main as of 01/12/2026
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      security-events: write
+    with:
+      image_uri: ${{ needs.build-image.result == 'success' && needs.build-image.outputs.image_uri || '' }}
+      ecr_session_name: github-cicd-sast-${{ github.run_number }}
+    secrets:
+      SNYK_CLIENT_ID: ${{ secrets.SNYK_CLIENT_ID }}
+      SNYK_CLIENT_SECRET: ${{ secrets.SNYK_CLIENT_SECRET }}
+      ECR_ROLE_TO_ASSUME: ${{ secrets.DEV_ECR_ROLE_TO_ASSUME }}
 
   deploy-preview:
     name: Preview

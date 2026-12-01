@@ -11,6 +11,10 @@ on:
         description: Image tag, either a release version (1.4.0) or a snapshot version (1.4.0-a1b2c3d-SNAPSHOT)
         required: true
         type: string
+    outputs:
+      image_uri:
+        description: URI of the pushed (or reused) image
+        value: ${{ jobs.build-image.outputs.image_uri }}
 
 permissions:
   contents: read
@@ -20,6 +24,8 @@ jobs:
   build-image:
     name: Build and Push
     runs-on: ubuntu-latest
+    outputs:
+      image_uri: ${{ steps.ecr.outputs.image_registry }}/${{ vars.DEV_ECR_REPOSITORY }}:${{ inputs.version }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
