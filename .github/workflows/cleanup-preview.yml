@@ -1,0 +1,48 @@
+name: Clean up preview
+
+on:
+  pull_request:
+    types: [closed]
+
+# Shares the pull request's CICD group, so closing a pull request cancels a run that has not yet
+# deployed its preview, rather than leaving a preview that nothing removes.
+concurrency:
+  group: cicd-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    name: Remove preview
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - name: Kube authentication
+        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/authenticate_to_cluster@7152e5b52e016ee20bca10b13d716c4f087599b4 # v0.2.1
+        with:
+          kube-cluster: ${{ secrets.KUBE_CLUSTER }}
+          kube-namespace: ${{ secrets.KUBE_NAMESPACE }}
+          kube-sa: cd-serviceaccount
+          kube-token: ${{ secrets.KUBE_TOKEN }}
+          kube-cert: ${{ secrets.KUBE_CERT }}
+
+      - name: Uninstall preview release
+        env:
+          KUBE_NAMESPACE: ${{ secrets.KUBE_NAMESPACE }}
+          EXPECTED_NAMESPACE: laa-spring-boot-microservice-dev
+          RELEASE: laa-spring-boot-microservice-pr-${{ github.event.pull_request.number }}
+        run: |
+          if [ "${KUBE_NAMESPACE}" != "${EXPECTED_NAMESPACE}" ]; then
+            echo "::error::Refusing to clean up outside ${EXPECTED_NAMESPACE}"
+            exit 1
+          fi
+          if helm status "${RELEASE}" --namespace "${KUBE_NAMESPACE}" >/dev/null 2>&1; then
+            helm uninstall "${RELEASE}" --namespace "${KUBE_NAMESPACE}" --wait
+          else
+            echo "No release ${RELEASE}; nothing to remove"
+          fi
+          # cert-manager does not remove the certificate secret it created for the preview ingress.
+          kubectl delete secret "${RELEASE}-tls" --namespace "${KUBE_NAMESPACE}" --ignore-not-found

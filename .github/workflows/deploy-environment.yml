@@ -1,0 +1,64 @@
+name: Deploy environment
+
+on:
+  workflow_call:
+    inputs:
+      app-environment:
+        description: Target GitHub and Cloud Platform environment (dev)
+        required: true
+        type: string
+      version:
+        description: Image tag to deploy
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  allowlist:
+    name: IP allowlist
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      allowlist: ${{ steps.allowlist.outputs.laa-ips }}
+    steps:
+      - name: Get LAA IP allowlist
+        id: allowlist
+        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/get-laa-ips@2553e709caa3b5b318e28110cb6545c664fbe9ec # feat/get-laa-ips-tagged-allowlist (testing, pin to main before merge)
+
+  ecr:
+    name: ECR Auth
+    runs-on: ubuntu-latest
+    outputs:
+      registry: ${{ steps.ecr.outputs.image_registry }}
+    steps:
+      - name: ECR auth
+        id: ecr
+        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/ecr-auth@7152e5b52e016ee20bca10b13d716c4f087599b4 # v0.2.1
+        with:
+          ecr_region: ${{ vars.DEV_ECR_REGION }}
+          ecr_role: ${{ secrets.DEV_ECR_ROLE_TO_ASSUME }}
+          role-session-name: github-cicd-deploy-${{ inputs.app-environment }}-${{ github.run_number }}
+
+  deploy:
+    name: ${{ inputs.app-environment }}
+    needs:
+      - allowlist
+      - ecr
+    uses: ministryofjustice/laa-reusable-github-actions/.github/workflows/cp-deploy.yml@7152e5b52e016ee20bca10b13d716c4f087599b4 # v0.2.1
+    with:
+      environment: ${{ inputs.app-environment }}
+      image_registry: ${{ needs.ecr.outputs.registry }}
+      image_repo: ${{ vars.DEV_ECR_REPOSITORY }}
+      image_tag: ${{ inputs.version }}
+      k8s_service_account: cd-serviceaccount
+      helm_release_name: laa-spring-boot-microservice
+      helm_chart: ./laa-generic-helm-chart
+      helm_values_path: ./helm/values/${{ inputs.app-environment }}.yml
+      helm_additional_args: >-
+        --set 'ingress.green.annotations.nginx\.ingress\.kubernetes\.io/whitelist-source-range=${{ needs.allowlist.outputs.allowlist }}'
+    secrets: inherit
