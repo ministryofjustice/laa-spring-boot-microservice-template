@@ -22,12 +22,13 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     outputs:
       allowlist: ${{ steps.allowlist.outputs.laa-ips }}
     steps:
       - name: Get LAA IP allowlist
         id: allowlist
-        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/get-laa-ips@b5dea0b915de80b882754558754e1438a1775531 # main as of 01/12/2026
+        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/get-laa-ips@2553e709caa3b5b318e28110cb6545c664fbe9ec # feat/get-laa-ips-tagged-allowlist (testing, pin to main before merge)
 
   ecr:
     name: ECR Auth
