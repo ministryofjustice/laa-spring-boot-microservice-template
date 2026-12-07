@@ -29,7 +29,9 @@ jobs:
     steps:
       - name: Get LAA IP allowlist
         id: allowlist
-        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/get-laa-ips@2553e709caa3b5b318e28110cb6545c664fbe9ec # feat/get-laa-ips-tagged-allowlist (testing, pin to main before merge)
+        uses: ministryofjustice/laa-reusable-github-actions/.github/actions/get-laa-ips@d85e94bf144acb16d5b272ee13a963b1ede933f9 # feat/get-laa-ips-pingdom (testing, pin to main before merge)
+        with:
+          include-pingdom: "true"
 
   names:
     name: Resolve names
